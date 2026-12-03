@@ -1,142 +1,533 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { ArrowLeft, CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-vue-next';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
-import ThemeToggle from '@/components/ThemeToggle.vue';
-import { useAuthStore } from '@/stores/auth.store';
+import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { AlertCircle, Loader2, Lock, LogIn, User } from '@lucide/vue'
+import { useAuthStore } from '@/stores/auth.store'
 
-const route = useRoute();
-const router = useRouter();
-const authStore = useAuthStore();
+const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
 
-const tokenInput = ref(authStore.token ?? '');
-const checking = ref(false);
+const form = reactive({ usuario: '', senha: '' })
+const loading = ref(false)
+const errorMsg = ref('')
 
 function redirectTarget(): string {
-  const target = route.query.redirect;
-  return typeof target === 'string' && target.startsWith('/') ? target : '/hub/gestao';
+  const target = route.query.redirect
+  return typeof target === 'string' && target.startsWith('/') ? target : '/hub/gestao'
 }
 
-async function handleVerifySession() {
-  checking.value = true;
-  const ok = await authStore.checkSession(true);
-  checking.value = false;
-  if (ok && route.query.redirect) {
-    void router.replace(redirectTarget());
+onMounted(async () => {
+  if (route.query.redirect) {
+    loading.value = true
+    try {
+      const ok = await authStore.checkSession(true)
+      if (ok) {
+        void router.replace(redirectTarget())
+      }
+    } finally {
+      loading.value = false
+    }
+  }
+})
+
+async function handleLogin() {
+  loading.value = true
+  errorMsg.value = ''
+
+  try {
+    if (!form.usuario.trim() || !form.senha.trim()) {
+      const ok = await authStore.checkSession(true)
+      if (ok) {
+        void router.replace(redirectTarget())
+        return
+      }
+      errorMsg.value = 'Preencha o usuário e a senha para continuar.'
+      return
+    }
+
+    const sessionOk = await authStore.checkSession(true)
+    if (sessionOk) {
+      void router.replace(redirectTarget())
+      return
+    }
+
+    const tokenOk = await authStore.loginWithToken(form.senha.trim())
+    if (tokenOk) {
+      void router.replace(redirectTarget())
+      return
+    }
+
+    errorMsg.value = authStore.error || 'Credenciais inválidas. Verifique seu usuário e senha.'
+  } finally {
+    loading.value = false
   }
 }
-
-async function handleTokenSubmit() {
-  if (!tokenInput.value.trim() || checking.value) return;
-  checking.value = true;
-  const ok = await authStore.loginWithToken(tokenInput.value);
-  checking.value = false;
-  if (ok) {
-    void router.replace(redirectTarget());
-  }
-}
-
-onMounted(() => {
-  void handleVerifySession();
-});
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col justify-center items-center px-4 py-10 bg-slate-50 dark:bg-slate-950">
-    <div class="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-xl space-y-6">
-      <div class="flex items-center justify-between">
-        <RouterLink
-          to="/comunicados/SEST"
-          class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-        >
-          <ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
-          Voltar ao Portal
-        </RouterLink>
-        <ThemeToggle />
-      </div>
+  <div class="login-root">
+    <!-- Subtle dot-grid background -->
+    <div class="bg-grid" aria-hidden="true"></div>
 
-      <div class="space-y-1.5">
-        <div class="inline-flex items-center gap-2 rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-600 dark:text-sky-400">
-          <ShieldCheck class="h-4 w-4" aria-hidden="true" />
-          Área Protegida • S.I.C.
-        </div>
-        <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">
-          Acesso à Gestão e PCP
-        </h1>
-        <p class="text-xs text-slate-500 dark:text-slate-400">
-          Integração via <code class="font-mono">dass_auth_service</code> / <code class="font-mono">api-gateway</code> (ou modo mock em desenvolvimento).
-        </p>
-      </div>
+    <main class="login-main">
+      <!-- Card -->
+      <div class="login-card" role="main">
+        <div class="card-inner">
+          <header class="brand-header">
+            <div class="brand-logo" aria-hidden="true">
+              <div class="logo-mark"></div>
+            </div>
+            <div class="brand-text">
+              <h1 class="brand-name">S.I.C.</h1>
+              <p class="brand-subtitle">Sistema Informativo de Comunicados</p>
+            </div>
+          </header>
 
-      <div v-if="checking" class="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-sm text-slate-600 dark:text-slate-300">
-        <Loader2 class="h-4 w-4 animate-spin text-sky-500" aria-hidden="true" />
-        Verificando sessão em <code class="font-mono text-xs">/api/auth/me</code>...
-      </div>
-
-      <div
-        v-else-if="authStore.isAuthenticated && authStore.user"
-        class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3"
-      >
-        <div class="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">
-          <CheckCircle2 class="h-5 w-5 shrink-0" aria-hidden="true" />
-          Sessão ativa detectada
-        </div>
-        <div class="text-xs space-y-1 text-slate-700 dark:text-slate-200">
-          <div><span class="text-slate-500">Nome:</span> <strong>{{ authStore.user.displayName }}</strong></div>
-          <div><span class="text-slate-500">E-mail:</span> {{ authStore.user.email }}</div>
-          <div><span class="text-slate-500">Perfil:</span> <span class="font-mono font-bold">{{ authStore.user.role }}</span></div>
-        </div>
-        <button
-          type="button"
-          @click="router.push(redirectTarget())"
-          class="w-full rounded-xl bg-sky-600 hover:bg-sky-500 py-2.5 text-sm font-bold text-white transition-colors"
-        >
-          Entrar no Hub de Gestão
-        </button>
-      </div>
-
-      <form v-else @submit.prevent="handleTokenSubmit" class="space-y-4">
-        <div
-          v-if="authStore.error"
-          class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"
-        >
-          {{ authStore.error }}
-        </div>
-
-        <div class="space-y-1.5">
-          <label for="bearer-token" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Token JWT (<code class="font-mono">dass_auth_service</code>)
-          </label>
-          <div class="relative">
-            <KeyRound class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-            <input
-              id="bearer-token"
-              v-model="tokenInput"
-              type="password"
-              autocomplete="off"
-              placeholder="Cole seu token Bearer aqui..."
-              class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-            />
+          <div class="card-heading">
+            <h2 class="card-title">Acesso ao Sistema</h2>
+            <p class="card-desc">Insira suas credenciais do PORTAL UNIX</p>
           </div>
-        </div>
 
-        <div class="flex flex-col gap-2">
-          <button
-            type="submit"
-            :disabled="!tokenInput.trim() || checking"
-            class="w-full rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-2.5 text-sm font-bold text-white transition-colors"
-          >
-            Validar Token e Entrar
-          </button>
-          <button
-            type="button"
-            @click="handleVerifySession"
-            class="w-full rounded-xl border border-slate-200 dark:border-slate-700 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            Revalidar Sessão do Gateway / Mock
-          </button>
+          <!-- Error -->
+          <Transition name="error-fade">
+            <div v-if="errorMsg" class="error-banner" role="alert" aria-live="assertive">
+              <AlertCircle :size="18" class="error-icon" aria-hidden="true" />
+              <span class="error-text">{{ errorMsg }}</span>
+            </div>
+          </Transition>
+
+          <!-- Form -->
+          <form @submit.prevent="handleLogin" class="login-form" novalidate>
+            <div class="field-group">
+              <label for="usuario" class="field-label">Usuário</label>
+              <div class="input-wrapper">
+                <User :size="16" class="input-icon" aria-hidden="true" />
+                <input
+                  id="usuario"
+                  v-model="form.usuario"
+                  type="text"
+                  autocomplete="username"
+                  spellcheck="false"
+                  autocapitalize="off"
+                  placeholder="Ex: JOAO.SILVA"
+                  class="field-input"
+                  :disabled="loading"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="senha" class="field-label">Senha</label>
+              <div class="input-wrapper">
+                <Lock :size="16" class="input-icon" aria-hidden="true" />
+                <input
+                  id="senha"
+                  v-model="form.senha"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="Sua senha de rede ou token"
+                  class="field-input"
+                  :disabled="loading"
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              class="btn-submit"
+              :disabled="loading"
+              :aria-busy="loading"
+            >
+              <Loader2 v-if="loading" :size="18" class="btn-spinner" aria-hidden="true" />
+              <LogIn v-else :size="18" aria-hidden="true" />
+              <span>{{ loading ? 'Autenticando...' : 'Entrar' }}</span>
+            </button>
+          </form>
         </div>
-      </form>
-    </div>
+      </div>
+
+      <!-- Footer -->
+      <footer class="login-footer">
+        <span>© 2026 Grupo DASS • Desenvolvido por DASS SEST</span>
+      </footer>
+    </main>
   </div>
 </template>
+
+<style scoped>
+/* ==============================
+   ROOT & BACKGROUND
+============================== */
+.login-root {
+  min-height: 100dvh;
+  background-color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.bg-grid {
+  position: fixed;
+  inset: 0;
+  background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ==============================
+   MAIN LAYOUT — scales from mobile to 4K TVs
+============================== */
+.login-main {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 24rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1280px) { .login-main { max-width: 29rem; } }
+@media (min-width: 1536px) { .login-main { max-width: 34rem; } }
+@media (min-width: 1920px) { .login-main { max-width: 41rem; gap: 2rem; } }
+@media (min-width: 2560px) { .login-main { max-width: 52rem; gap: 2.5rem; } }
+
+/* ==============================
+   BRAND HEADER
+============================== */
+.brand-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.brand-text {
+  text-align: left;
+}
+
+.brand-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  background: linear-gradient(135deg, #0f172a 0%, #1e40af 100%);
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(30, 64, 175, 0.3);
+  flex-shrink: 0;
+}
+
+.logo-mark {
+  width: 1.65rem;
+  height: 1.65rem;
+  background: #ffffff;
+  -webkit-mask: url('../assets/brand-symbol-white.png') center / 235% auto no-repeat;
+  mask: url('../assets/brand-symbol-white.png') center / 235% auto no-repeat;
+  mask-mode: luminance;
+}
+
+.brand-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.brand-subtitle {
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: #64748b;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 0.125rem 0 0;
+}
+
+@media (min-width: 1536px) {
+  .brand-logo { width: 3.4rem; height: 3.4rem; border-radius: 0.9rem; }
+  .logo-mark { width: 2.2rem; height: 2.2rem; }
+  .brand-name { font-size: 1.5rem; }
+  .brand-subtitle { font-size: 0.7rem; }
+}
+@media (min-width: 2560px) {
+  .brand-logo { width: 4.6rem; height: 4.6rem; border-radius: 1rem; }
+  .logo-mark { width: 3rem; height: 3rem; }
+  .brand-name { font-size: 2.1rem; }
+  .brand-subtitle { font-size: 0.95rem; }
+}
+
+/* ==============================
+   LOGIN CARD
+============================== */
+.login-card {
+  width: 94%;
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  border-radius: 1.25rem;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.05),
+    0 8px 32px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+}
+
+.card-inner {
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+@media (min-width: 1536px) { .card-inner { padding: 2.25rem; gap: 1.6rem; } }
+@media (min-width: 2560px) { .card-inner { padding: 3rem; gap: 2rem; } }
+
+/* ==============================
+   CARD HEADING
+============================== */
+.card-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.03em;
+  margin: 0 0 0.25rem;
+}
+
+.card-desc {
+  font-size: 0.8rem;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.5;
+}
+
+@media (min-width: 1536px) { .card-title { font-size: 1.4rem; } .card-desc { font-size: 0.95rem; } }
+@media (min-width: 2560px) { .card-title { font-size: 1.8rem; } .card-desc { font-size: 1.25rem; } }
+
+/* ==============================
+   ERROR BANNER
+============================== */
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.875rem 1rem;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 0.75rem;
+  color: #b91c1c;
+}
+
+.error-icon { flex-shrink: 0; margin-top: 1px; }
+
+.error-text {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+@media (min-width: 2560px) {
+  .error-text { font-size: 1.25rem; }
+}
+
+.error-fade-enter-active,
+.error-fade-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.error-fade-enter-from,
+.error-fade-leave-to { opacity: 0; transform: translateY(-6px); }
+
+/* ==============================
+   FORM
+============================== */
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ==============================
+   FIELD
+============================== */
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.field-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #374151;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+@media (min-width: 1536px) { .field-label { font-size: 0.85rem; } }
+@media (min-width: 2560px) { .field-label { font-size: 1.1rem; } }
+
+.input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon {
+  position: absolute;
+  left: 0.875rem;
+  color: #94a3b8;
+  pointer-events: none;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+.input-wrapper:focus-within .input-icon { color: #1e40af; }
+
+.field-input {
+  width: 100%;
+  padding: 0.65rem 0.75rem 0.65rem 2.5rem;
+  font-size: 0.875rem;
+  font-family: inherit;
+  font-weight: 500;
+  color: #0f172a;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 0.625rem;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+
+.field-input::placeholder { color: #94a3b8; font-weight: 400; }
+
+.field-input:focus {
+  border-color: #1e40af;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(30, 64, 175, 0.12);
+}
+
+.field-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #f1f5f9;
+}
+
+@media (min-width: 1536px) {
+  .field-input {
+    font-size: 1rem;
+    padding: 0.85rem 1rem 0.85rem 3rem;
+    border-radius: 0.7rem;
+  }
+  .input-icon { left: 1.125rem; }
+}
+@media (min-width: 2560px) {
+  .field-input {
+    font-size: 1.3rem;
+    padding: 1.1rem 1.1rem 1.1rem 3.6rem;
+    border-radius: 0.85rem;
+  }
+  .input-icon { left: 1.375rem; }
+}
+
+/* ==============================
+   SUBMIT BUTTON
+============================== */
+.btn-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-family: inherit;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #1e40af 100%);
+  border: none;
+  border-radius: 0.625rem;
+  cursor: pointer;
+  margin-top: 0.5rem;
+  will-change: transform;
+  transition:
+    opacity 0.15s ease,
+    box-shadow 0.2s ease,
+    transform 0.1s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.btn-submit:hover:not(:disabled) {
+  opacity: 0.92;
+  box-shadow: 0 8px 24px rgba(30, 64, 175, 0.35);
+  transform: translateY(-1px);
+}
+
+.btn-submit:active:not(:disabled) {
+  transform: scale(0.98) translateY(0px);
+  box-shadow: none;
+}
+
+.btn-submit:focus-visible {
+  outline: 3px solid #1e40af;
+  outline-offset: 2px;
+}
+
+.btn-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-spinner {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (min-width: 1536px) {
+  .btn-submit {
+    font-size: 1rem;
+    padding: 0.95rem 1.5rem;
+    border-radius: 0.7rem;
+  }
+}
+@media (min-width: 2560px) {
+  .btn-submit {
+    font-size: 1.3rem;
+    padding: 1.2rem 2rem;
+    border-radius: 0.85rem;
+    gap: 0.65rem;
+  }
+}
+
+/* ==============================
+   FOOTER
+============================== */
+.login-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
+
+.footer-sep { color: #cbd5e1; }
+
+@media (min-width: 2560px) {
+  .login-footer { font-size: 0.875rem; gap: 0.8rem; }
+}
+</style>

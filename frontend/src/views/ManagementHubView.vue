@@ -3,26 +3,24 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   Archive,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   Loader2,
   MessageSquareWarning,
   Plus,
   Search,
-  Settings,
   Trash2,
   X,
 } from 'lucide-vue-next';
 import {
   approveAdminDispatch,
   archiveAdminDispatch,
-  createApprovalRule,
   createIdempotencyKey,
   fetchAdminDispatches,
-  fetchApprovalRules,
   replaceCommunicationChanges,
-  updateApprovalRule,
 } from '@/api/http';
-import AdminNavBar from '@/components/AdminNavBar.vue';
 import AuthorshipBar from '@/components/AuthorshipBar.vue';
 import DeParaCard from '@/components/DeParaCard.vue';
 import SkuBadgeList from '@/components/SkuBadgeList.vue';
@@ -30,13 +28,12 @@ import {
   brandBadgeClasses,
   dispatchStatusClasses,
   dispatchStatusLabel,
+  formatDateTime,
 } from '@/composables/useFormatters';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCommunicationsStore } from '@/stores/communications.store';
 import {
-  ApprovalRuleType,
   DispatchStatus,
-  type ApprovalRuleDto,
   type ChangeBlockInput,
   type CommunicationCardDto,
 } from '@/types/sic';
@@ -45,8 +42,9 @@ type HubTab =
   | DispatchStatus.PENDING_PCP
   | DispatchStatus.NEEDS_REVIEW
   | DispatchStatus.MISSING_DE_PARA
-  | DispatchStatus.ACTIVE
-  | 'CONFIG';
+  | DispatchStatus.ACTIVE;
+
+const PAGE_LIMIT = 10;
 
 const authStore = useAuthStore();
 const commStore = useCommunicationsStore();
@@ -57,6 +55,7 @@ const brandFilter = ref<string>('MASTER');
 const searchInput = ref('');
 const committedSearch = ref('');
 const page = ref(1);
+const expandedIds = ref<Set<number>>(new Set());
 
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -71,6 +70,7 @@ const countsByStatus = ref<Record<DispatchStatus, number>>({
   [DispatchStatus.ACTIVE]: 0,
   [DispatchStatus.ARCHIVED]: 0,
 });
+const totalItems = ref(0);
 const totalPages = ref(0);
 
 // Modal Aprovar PCP
@@ -86,26 +86,10 @@ const draftChanges = ref<Array<ChangeBlockInput & { skuText: string }>>([]);
 const changesSaving = ref(false);
 const changesIdempotencyKey = ref('');
 
-// Configurações (ApprovalRules)
-const rules = ref<ApprovalRuleDto[]>([]);
-const rulesLoading = ref(false);
-const newRuleForm = ref<{
-  factoryUnitId: number | null;
-  ruleType: ApprovalRuleType;
-  approverIdentifier: string;
-  displayName: string;
-}>({
-  factoryUnitId: null,
-  ruleType: ApprovalRuleType.PCP_LOCAL,
-  approverIdentifier: '',
-  displayName: '',
-});
-const ruleSaving = ref(false);
-
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let abortController: AbortController | null = null;
 
-const tabs = computed(() => [
+const queueTabs = computed(() => [
   {
     key: DispatchStatus.PENDING_PCP as HubTab,
     label: 'Pendentes PCP',
@@ -126,21 +110,28 @@ const tabs = computed(() => [
     label: 'Ativos',
     count: countsByStatus.value[DispatchStatus.ACTIVE],
   },
-  {
-    key: 'CONFIG' as HubTab,
-    label: 'Regras PCP',
-    count: null as number | null,
-  },
 ]);
 
-async function loadDispatches(targetPage = 1) {
-  if (activeTab.value === 'CONFIG') return;
+const pageStart = computed(() => (totalItems.value === 0 ? 0 : (page.value - 1) * PAGE_LIMIT + 1));
+const pageEnd = computed(() => Math.min(page.value * PAGE_LIMIT, totalItems.value));
 
+function toggleExpanded(dispatchId: number) {
+  const next = new Set(expandedIds.value);
+  if (next.has(dispatchId)) {
+    next.delete(dispatchId);
+  } else {
+    next.add(dispatchId);
+  }
+  expandedIds.value = next;
+}
+
+async function loadDispatches(targetPage = 1) {
   abortController?.abort();
   abortController = new AbortController();
   loading.value = true;
   error.value = null;
   page.value = targetPage;
+  expandedIds.value = new Set();
 
   try {
     const res = await fetchAdminDispatches(
@@ -150,31 +141,19 @@ async function loadDispatches(targetPage = 1) {
         status: activeTab.value,
         search: committedSearch.value || undefined,
         page: targetPage,
-        limit: 20,
+        limit: PAGE_LIMIT,
       },
       abortController.signal,
     );
     items.value = res.items;
     countsByStatus.value = res.countsByStatus;
+    totalItems.value = res.pagination.total;
     totalPages.value = res.pagination.totalPages;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return;
     error.value = err instanceof Error ? err.message : 'Erro ao carregar fila de gestão.';
   } finally {
     loading.value = false;
-  }
-}
-
-async function loadRules() {
-  rulesLoading.value = true;
-  error.value = null;
-  try {
-    const res = await fetchApprovalRules();
-    rules.value = res.items;
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Erro ao carregar regras PCP.';
-  } finally {
-    rulesLoading.value = false;
   }
 }
 
@@ -311,47 +290,6 @@ async function handleArchive(card: CommunicationCardDto) {
   }
 }
 
-async function handleCreateRule() {
-  if (!newRuleForm.value.approverIdentifier.trim() || ruleSaving.value) return;
-  ruleSaving.value = true;
-  error.value = null;
-
-  try {
-    const created = await createApprovalRule(
-      {
-        factoryUnitId: newRuleForm.value.factoryUnitId,
-        ruleType: newRuleForm.value.ruleType,
-        approverIdentifier: newRuleForm.value.approverIdentifier.trim(),
-        displayName: newRuleForm.value.displayName.trim() || null,
-        active: true,
-      },
-      createIdempotencyKey(),
-    );
-    rules.value.push(created);
-    newRuleForm.value.approverIdentifier = '';
-    newRuleForm.value.displayName = '';
-    actionSuccess.value = 'Regra de aprovação criada.';
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Erro ao criar regra PCP.';
-  } finally {
-    ruleSaving.value = false;
-  }
-}
-
-async function toggleRuleActive(rule: ApprovalRuleDto) {
-  try {
-    const updated = await updateApprovalRule(
-      rule.id,
-      { active: !rule.active },
-      createIdempotencyKey(),
-    );
-    const idx = rules.value.findIndex((r) => r.id === rule.id);
-    if (idx >= 0) rules.value[idx] = updated;
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Erro ao atualizar regra.';
-  }
-}
-
 watch(searchInput, (val) => {
   if (searchTimer) clearTimeout(searchTimer);
   const trimmed = val.trim();
@@ -372,19 +310,13 @@ watch(searchInput, (val) => {
   }
 });
 
-watch(activeTab, (tab) => {
+watch(activeTab, () => {
   actionSuccess.value = null;
-  if (tab === 'CONFIG') {
-    void loadRules();
-  } else {
-    void loadDispatches(1);
-  }
+  void loadDispatches(1);
 });
 
 watch([unitFilter, brandFilter], () => {
-  if (activeTab.value !== 'CONFIG') {
-    void loadDispatches(1);
-  }
+  void loadDispatches(1);
 });
 
 onMounted(async () => {
@@ -399,175 +331,85 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col">
-    <AdminNavBar />
-
-    <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">
-            Hub de Gestão e Liberação PCP
-          </h1>
-          <p class="text-xs text-slate-500 dark:text-slate-400">
-            Auditoria de respostas, correção de DE/PARA e liberação para TVs e QR Codes.
-          </p>
-        </div>
+  <div class="w-full">
+    <main class="mx-auto w-full max-w-7xl space-y-5">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+          Hub de Gestão e Liberação PCP
+        </h1>
+        <p class="text-sm text-slate-500 dark:text-slate-400">
+          Auditoria de respostas, correção de DE/PARA e liberação para TVs e QR Codes.
+        </p>
       </div>
 
-      <!-- Abas -->
-      <nav aria-label="Status dos comunicados" class="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          type="button"
-          @click="activeTab = tab.key"
-          :class="[
-            'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors',
-            activeTab === tab.key
-              ? 'bg-sky-600 text-white'
-              : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800',
-          ]"
+      <!-- Barra de Abas em Segmented Control / Pills -->
+      <div class="overflow-x-auto">
+        <nav
+          aria-label="Filas de comunicados"
+          class="inline-flex items-center gap-1 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-xl"
         >
-          <Settings v-if="tab.key === 'CONFIG'" class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{{ tab.label }}</span>
-          <span
-            v-if="tab.count !== null"
+          <button
+            v-for="tab in queueTabs"
+            :key="tab.key"
+            type="button"
+            @click="activeTab = tab.key"
             :class="[
-              'rounded-full px-2 py-0.5 text-[11px] tabular-nums',
+              'inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm whitespace-nowrap rounded-lg transition-all duration-150',
               activeTab === tab.key
-                ? 'bg-white/20 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium',
             ]"
           >
-            {{ tab.count }}
-          </span>
-        </button>
-      </nav>
+            <span>{{ tab.label }}</span>
+            <span
+              :class="[
+                'rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors',
+                activeTab === tab.key
+                  ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
+                  : 'bg-slate-300/60 text-slate-700 dark:bg-slate-700/80 dark:text-slate-300',
+              ]"
+            >
+              {{ tab.count }}
+            </span>
+          </button>
+        </nav>
+      </div>
 
       <!-- Mensagens -->
-      <div v-if="actionSuccess" class="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+      <div
+        v-if="actionSuccess"
+        class="flex items-center justify-between rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 border-l-4 border-l-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-3 text-xs sm:text-sm font-medium text-emerald-800 dark:text-emerald-300 shadow-sm"
+      >
         <span>{{ actionSuccess }}</span>
-        <button type="button" @click="actionSuccess = null" aria-label="Fechar aviso">
+        <button type="button" @click="actionSuccess = null" aria-label="Fechar aviso" class="rounded-lg p-1 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40">
           <X class="h-4 w-4" />
         </button>
       </div>
 
-      <div v-if="error" class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
+      <div
+        v-if="error"
+        class="rounded-xl border border-red-200/80 dark:border-red-900/60 border-l-4 border-l-red-600 bg-red-50/80 dark:bg-red-950/30 px-4 py-3 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300 shadow-sm"
+      >
         {{ error }}
       </div>
 
-      <!-- Conteúdo CONFIG -->
-      <section v-if="activeTab === 'CONFIG'" class="space-y-5">
-        <div v-if="authStore.canManageCatalog" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <h2 class="text-sm font-bold text-slate-900 dark:text-white">
-            Nova Regra de Aprovador PCP
-          </h2>
-          <form @submit.prevent="handleCreateRule" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <select
-              v-model="newRuleForm.factoryUnitId"
-              class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option :value="null">Todas as Unidades (Global)</option>
-              <option v-for="u in commStore.units" :key="u.id" :value="u.id">
-                {{ u.code }} — {{ u.name }}
-              </option>
-            </select>
-
-            <select
-              v-model="newRuleForm.ruleType"
-              class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option :value="ApprovalRuleType.PCP_LOCAL">PCP Local</option>
-              <option :value="ApprovalRuleType.PCP_CORPORATE">PCP Corporativo</option>
-              <option :value="ApprovalRuleType.VIA_VERDE">Via Verde</option>
-            </select>
-
-            <input
-              v-model="newRuleForm.approverIdentifier"
-              type="text"
-              required
-              placeholder="E-mail ou domínio (@dass...)"
-              class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            />
-
-            <input
-              v-model="newRuleForm.displayName"
-              type="text"
-              placeholder="Nome amigável (opcional)"
-              class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            />
-
-            <button
-              type="submit"
-              :disabled="ruleSaving"
-              class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
-            >
-              <Plus class="h-4 w-4" aria-hidden="true" />
-              Adicionar Regra
-            </button>
-          </form>
-        </div>
-
-        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div v-if="rulesLoading" class="p-8 text-center text-xs text-slate-500">
-            Carregando regras...
-          </div>
-          <table v-else class="w-full text-left text-xs">
-            <thead class="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase">
-              <tr>
-                <th class="px-4 py-3">Unidade</th>
-                <th class="px-4 py-3">Tipo</th>
-                <th class="px-4 py-3">Identificador</th>
-                <th class="px-4 py-3">Nome</th>
-                <th class="px-4 py-3">Status</th>
-                <th v-if="authStore.canManageCatalog" class="px-4 py-3 text-right">Ação</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-              <tr v-for="rule in rules" :key="rule.id">
-                <td class="px-4 py-3 font-semibold">{{ rule.unitCode || 'GLOBAL' }}</td>
-                <td class="px-4 py-3 font-mono">{{ rule.ruleType }}</td>
-                <td class="px-4 py-3 font-mono">{{ rule.approverIdentifier }}</td>
-                <td class="px-4 py-3">{{ rule.displayName || '—' }}</td>
-                <td class="px-4 py-3">
-                  <span
-                    :class="rule.active ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-400'"
-                  >
-                    {{ rule.active ? 'Ativa' : 'Inativa' }}
-                  </span>
-                </td>
-                <td v-if="authStore.canManageCatalog" class="px-4 py-3 text-right">
-                  <button
-                    type="button"
-                    @click="toggleRuleActive(rule)"
-                    class="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    {{ rule.active ? 'Desativar' : 'Ativar' }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
       <!-- Conteúdo Fila de Dispatches -->
-      <section v-else class="space-y-4">
-        <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
+      <section class="space-y-4">
+        <div class="flex flex-wrap lg:flex-nowrap items-center gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-sm">
           <div class="relative flex-1 min-w-[220px]">
-            <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
             <input
               v-model="searchInput"
               type="search"
               @keydown.enter="committedSearch = searchInput.trim(); loadDispatches(1)"
               placeholder="Buscar modelo, SKU ou assunto..."
-              class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-xs"
+              class="h-10 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
             />
           </div>
 
           <select
             v-model="unitFilter"
-            class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+            class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
           >
             <option value="">Todas Unidades</option>
             <option v-for="u in commStore.units" :key="u.code" :value="u.code">
@@ -577,7 +419,7 @@ onUnmounted(() => {
 
           <select
             v-model="brandFilter"
-            class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+            class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
           >
             <option value="MASTER">Todas Marcas</option>
             <option v-for="b in commStore.brands" :key="b.code" :value="b.code">
@@ -586,30 +428,38 @@ onUnmounted(() => {
           </select>
         </div>
 
-        <div v-if="loading" class="flex items-center justify-center py-12 text-slate-500 gap-2 text-sm">
-          <Loader2 class="h-5 w-5 animate-spin" aria-hidden="true" />
+        <div v-if="loading" class="flex items-center justify-center py-12 text-slate-500 gap-2 text-xs sm:text-sm">
+          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
           Carregando comunicados...
         </div>
 
         <div
           v-else-if="items.length === 0"
-          class="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center text-sm text-slate-500"
+          class="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-12 text-center text-sm text-slate-500"
         >
           Nenhum comunicado na fila "{{ dispatchStatusLabel(activeTab) }}".
         </div>
 
-        <div v-else class="space-y-4">
+        <div v-else class="space-y-3">
           <article
             v-for="card in items"
             :key="card.dispatchId"
-            class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+            class="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden transition-all duration-150 hover:border-slate-300 dark:hover:border-slate-700"
           >
-            <header class="flex flex-wrap items-start justify-between gap-3">
-              <div class="space-y-1 min-w-0 flex-1">
+            <div
+              role="button"
+              tabindex="0"
+              :aria-expanded="expandedIds.has(card.dispatchId)"
+              @click="toggleExpanded(card.dispatchId)"
+              @keydown.enter.self.prevent="toggleExpanded(card.dispatchId)"
+              @keydown.space.self.prevent="toggleExpanded(card.dispatchId)"
+              class="cursor-pointer px-4 sm:px-5 py-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-4 select-none"
+            >
+              <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
                   <span
                     :class="[
-                      'rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase',
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider',
                       dispatchStatusClasses(card.status),
                     ]"
                   >
@@ -618,43 +468,52 @@ onUnmounted(() => {
                   <span
                     v-if="card.brand"
                     :class="[
-                      'rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase',
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider',
                       brandBadgeClasses(card.brand.code),
                     ]"
                   >
                     {{ card.brand.code }}
                   </span>
-                  <span class="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-bold">
+                  <span class="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     {{ card.unit.code }}
+                  </span>
+
+                  <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {{ card.changes.length }} {{ card.changes.length === 1 ? 'alteração' : 'alterações' }} • {{ card.skus.length }} {{ card.skus.length === 1 ? 'SKU' : 'SKUs' }}
+                  </span>
+                  <span class="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+                    {{ formatDateTime(card.createdAt) }}
                   </span>
                 </div>
 
-                <h3 class="text-base font-bold text-slate-900 dark:text-white">
-                  {{ card.model?.shortName || card.rawModelName || card.subject }}
-                </h3>
-                <p class="text-xs text-slate-500 dark:text-slate-400">
-                  {{ card.subject }}
-                </p>
+                <div class="flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5 min-w-0">
+                  <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                    {{ card.model?.shortName || card.rawModelName || card.subject }}
+                  </h3>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 truncate">
+                    {{ card.operation ? `${card.operation} — ${card.subject}` : card.subject }}
+                  </p>
+                </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  @click="openEditChangesModal(card)"
-                  class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <Edit3 class="h-3.5 w-3.5" aria-hidden="true" />
-                  Editar DE/PARA
-                </button>
-
+              <div class="flex flex-wrap items-center gap-2 shrink-0" @click.stop>
                 <button
                   v-if="card.status !== DispatchStatus.ACTIVE && card.changes.length > 0"
                   type="button"
                   @click="openApproveModal(card)"
-                  class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white"
+                  class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1e40af] hover:bg-[#1e3a8a] px-3.5 text-xs font-semibold text-white shadow-sm transition-all duration-150"
                 >
                   <CheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
                   Liberar PCP
+                </button>
+
+                <button
+                  type="button"
+                  @click="openEditChangesModal(card)"
+                  class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all duration-150"
+                >
+                  <Edit3 class="h-3.5 w-3.5" aria-hidden="true" />
+                  Editar DE/PARA
                 </button>
 
                 <button
@@ -662,36 +521,96 @@ onUnmounted(() => {
                   type="button"
                   :disabled="busyDispatchId === card.dispatchId"
                   @click="handleArchive(card)"
-                  class="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                  class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-red-200 dark:border-red-900/70 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 transition-all duration-150"
                 >
                   <Archive class="h-3.5 w-3.5" aria-hidden="true" />
                   Arquivar
                 </button>
-              </div>
-            </header>
 
-            <div
-              v-if="card.lastReplySnippet"
-              class="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-900 dark:text-sky-200 flex items-start gap-2"
-            >
-              <MessageSquareWarning class="h-4 w-4 shrink-0 text-sky-500 mt-0.5" aria-hidden="true" />
-              <div>
-                <div class="font-bold uppercase text-[10px] tracking-wider text-sky-600 dark:text-sky-400">
-                  Última resposta capturada na thread
-                </div>
-                <p class="mt-0.5 whitespace-pre-wrap">{{ card.lastReplySnippet }}</p>
+                <button
+                  type="button"
+                  :aria-expanded="expandedIds.has(card.dispatchId)"
+                  aria-label="Expandir detalhes do comunicado"
+                  @click="toggleExpanded(card.dispatchId)"
+                  class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-150"
+                >
+                  <ChevronDown
+                    :class="[
+                      'h-4 w-4 transition-transform duration-200',
+                      expandedIds.has(card.dispatchId) ? 'rotate-180 text-[#4d46e0]' : '',
+                    ]"
+                    aria-hidden="true"
+                  />
+                </button>
               </div>
             </div>
 
-            <DeParaCard :changes="card.changes" />
-            <SkuBadgeList :skus="card.skus" :combination-scope="card.combinationScope" />
-            <AuthorshipBar
-              :sender-name="card.senderName"
-              :sender-email="card.senderEmail"
-              :approver-name="card.approverName"
-              :approved-at="card.approvedAt"
-            />
+            <div
+              v-if="expandedIds.has(card.dispatchId)"
+              class="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 px-4 sm:px-5 py-4 space-y-3.5"
+            >
+              <div
+                v-if="card.lastReplySnippet"
+                class="rounded-xl border border-slate-200/80 dark:border-slate-800 border-l-4 border-l-blue-700 bg-white dark:bg-slate-950 p-3.5 text-xs text-slate-800 dark:text-slate-200 flex items-start gap-2.5"
+              >
+                <MessageSquareWarning class="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div class="font-semibold uppercase text-[10px] tracking-wider text-blue-700 dark:text-blue-400">
+                    Última resposta capturada na thread
+                  </div>
+                  <p class="mt-0.5 whitespace-pre-wrap">{{ card.lastReplySnippet }}</p>
+                </div>
+              </div>
+
+              <DeParaCard :changes="card.changes" />
+              <SkuBadgeList :skus="card.skus" :combination-scope="card.combinationScope" />
+              <AuthorshipBar
+                :sender-name="card.senderName"
+                :sender-email="card.senderEmail"
+                :approver-name="card.approverName"
+                :approved-at="card.approvedAt"
+              />
+            </div>
           </article>
+        </div>
+
+        <!-- Barra de Paginação -->
+        <div
+          v-if="!loading && totalItems > 0"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 sm:px-5 py-3 shadow-sm"
+        >
+          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            Mostrando
+            <span class="font-semibold text-slate-900 dark:text-white tabular-nums">{{ pageStart }}–{{ pageEnd }}</span>
+            de
+            <span class="font-semibold text-slate-900 dark:text-white tabular-nums">{{ totalItems }}</span>
+          </p>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              :disabled="page <= 1"
+              @click="loadDispatches(page - 1)"
+              class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150"
+            >
+              <ChevronLeft class="h-4 w-4" aria-hidden="true" />
+              Anterior
+            </button>
+
+            <span class="px-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              Página {{ page }} de {{ Math.max(totalPages, 1) }}
+            </span>
+
+            <button
+              type="button"
+              :disabled="page >= totalPages"
+              @click="loadDispatches(page + 1)"
+              class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150"
+            >
+              Próxima
+              <ChevronRight class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </section>
     </main>
@@ -705,41 +624,47 @@ onUnmounted(() => {
         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
         @click.self="approveTarget = null"
       >
-        <div class="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl">
-          <h2 class="text-base font-bold text-slate-900 dark:text-white">
-            Liberar Comunicado ({{ approveTarget.unit.code }})
-          </h2>
-          <p class="text-xs text-slate-500">
-            {{ approveTarget.model?.shortName || approveTarget.subject }}
-          </p>
+        <div class="w-full max-w-lg rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 dark:text-white">
+              Liberar Comunicado (<span class="font-mono">{{ approveTarget.unit.code }}</span>)
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {{ approveTarget.model?.shortName || approveTarget.subject }}
+            </p>
+          </div>
 
           <div class="space-y-3">
             <div>
-              <label class="block text-xs font-semibold mb-1">OPs Ajustadas (opcional, separadas por vírgula)</label>
+              <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                OPs Ajustadas (opcional, separadas por vírgula)
+              </label>
               <input
                 v-model="approveOrdersInput"
                 type="text"
                 placeholder="Ex: 12345, 12346"
-                class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                class="h-10 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
               />
             </div>
 
             <div>
-              <label class="block text-xs font-semibold mb-1">Programação Efetiva (opcional)</label>
+              <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Programação Efetiva (opcional)
+              </label>
               <input
                 v-model="approveScheduleInput"
                 type="text"
                 placeholder="Ex: A partir da OP 12345 / Semana 49"
-                class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                class="h-10 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
               />
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 pt-2">
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
             <button
               type="button"
               @click="approveTarget = null"
-              class="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold"
+              class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 px-4 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-150"
             >
               Cancelar
             </button>
@@ -747,7 +672,7 @@ onUnmounted(() => {
               type="button"
               :disabled="approveSaving"
               @click="confirmApprove"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
+              class="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1e40af] hover:bg-[#1e3a8a] disabled:opacity-50 px-4 text-xs sm:text-sm font-semibold text-white shadow-sm transition-all duration-150"
             >
               <Loader2 v-if="approveSaving" class="h-3.5 w-3.5 animate-spin" />
               Confirmar Liberação
@@ -766,12 +691,16 @@ onUnmounted(() => {
         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
         @click.self="editChangesTarget = null"
       >
-        <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl">
-          <div class="flex items-center justify-between">
+        <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
+          <div class="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 pb-3">
             <h2 class="text-base font-bold text-slate-900 dark:text-white">
               Editar Blocos DE / PARA
             </h2>
-            <button type="button" @click="editChangesTarget = null" class="p-1 text-slate-500 hover:text-slate-900">
+            <button
+              type="button"
+              @click="editChangesTarget = null"
+              class="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150"
+            >
               <X class="h-5 w-5" />
             </button>
           </div>
@@ -780,20 +709,20 @@ onUnmounted(() => {
             <div
               v-for="(block, idx) in draftChanges"
               :key="idx"
-              class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
+              class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-4 space-y-3"
             >
               <div class="flex items-center justify-between gap-2">
                 <input
                   v-model="block.processName"
                   type="text"
                   placeholder="Processo / Setor (ex: Costura, Corte, Montagem)"
-                  class="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold"
+                  class="h-10 flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
                 />
                 <button
                   v-if="draftChanges.length > 1"
                   type="button"
                   @click="removeDraftBlock(idx)"
-                  class="rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/10"
+                  class="rounded-xl p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors duration-150"
                   title="Remover bloco"
                 >
                   <Trash2 class="h-4 w-4" />
@@ -802,44 +731,50 @@ onUnmounted(() => {
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-[11px] font-bold uppercase text-rose-600 dark:text-rose-400 mb-1">DE (Anterior)</label>
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-red-700 dark:text-red-400 mb-1.5">
+                    DE (Anterior)
+                  </label>
                   <textarea
                     v-model="block.fromText"
                     rows="3"
                     required
-                    class="w-full rounded-lg border border-rose-500/30 bg-rose-500/5 p-2 text-xs"
+                    class="w-full rounded-xl border border-slate-300 dark:border-slate-700 border-l-4 border-l-red-600 bg-white dark:bg-slate-950 p-3 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
                   />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400 mb-1">PARA (Novo)</label>
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-1.5">
+                    PARA (Novo)
+                  </label>
                   <textarea
                     v-model="block.toText"
                     rows="3"
                     required
-                    class="w-full rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2 text-xs"
+                    class="w-full rounded-xl border border-slate-300 dark:border-slate-700 border-l-4 border-l-emerald-600 bg-white dark:bg-slate-950 p-3 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
                   />
                 </div>
               </div>
 
               <div>
-                <label class="block text-[11px] font-semibold text-slate-500 mb-1">SKUs específicos (opcional, separados por vírgula)</label>
+                <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  SKUs específicos (opcional, separados por vírgula)
+                </label>
                 <input
                   v-model="block.skuText"
                   type="text"
                   placeholder="Ex: 1455228, 1455229"
-                  class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-mono"
+                  class="h-10 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
                 />
               </div>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
             <button
               type="button"
               @click="addDraftBlock"
-              class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+              class="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-150"
             >
-              <Plus class="h-3.5 w-3.5" />
+              <Plus class="h-4 w-4" />
               Adicionar Bloco
             </button>
 
@@ -847,7 +782,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 @click="editChangesTarget = null"
-                class="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold"
+                class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 px-4 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-150"
               >
                 Cancelar
               </button>
@@ -855,9 +790,9 @@ onUnmounted(() => {
                 type="button"
                 :disabled="changesSaving"
                 @click="saveDraftChanges"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
+                class="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1e40af] hover:bg-[#1e3a8a] disabled:opacity-50 px-4 text-xs sm:text-sm font-semibold text-white shadow-sm transition-all duration-150"
               >
-                <Loader2 v-if="changesSaving" class="h-3.5 w-3.5 animate-spin" />
+                <Loader2 v-if="changesSaving" class="h-4 w-4 animate-spin" />
                 Salvar Blocos DE/PARA
               </button>
             </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ArrowLeft, Loader2, QrCode, Tag } from 'lucide-vue-next';
+import { ArrowLeft, Loader2, QrCode } from 'lucide-vue-next';
 import { RouterLink, useRoute } from 'vue-router';
 import { fetchPublicQr } from '@/api/http';
 import CommunicationCard from '@/components/CommunicationCard.vue';
@@ -60,19 +60,19 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
-    <header class="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md">
-      <div class="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+    <header class="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+      <div class="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4">
         <div class="flex items-center gap-2.5 min-w-0">
           <RouterLink
             :to="{ name: 'home-portal', params: { unitCode, brandCode } }"
-            class="rounded-lg border border-slate-200 dark:border-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150 shrink-0"
             aria-label="Voltar ao portal"
           >
             <ArrowLeft class="h-4 w-4" aria-hidden="true" />
           </RouterLink>
-          <QrCode class="h-5 w-5 text-sky-500 shrink-0" aria-hidden="true" />
+          <QrCode class="h-4 w-4 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />
           <div class="min-w-0">
-            <div class="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
               Pé-Confirmado • {{ unitCode }}
             </div>
             <h1 class="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -85,33 +85,36 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-3xl flex-1 p-4 space-y-4">
-      <div v-if="loading && !data" class="flex items-center justify-center py-16 text-slate-500 gap-2">
-        <Loader2 class="h-5 w-5 animate-spin" aria-hidden="true" />
+    <main class="mx-auto w-full max-w-4xl flex-1 p-4 space-y-4">
+      <div v-if="loading && !data" class="flex items-center justify-center py-16 text-slate-500 gap-2 text-xs">
+        <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
         <span>Consultando ficha do modelo...</span>
       </div>
 
-      <div v-else-if="error" class="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-700 dark:text-rose-300">
+      <div
+        v-else-if="error"
+        class="rounded-md border border-slate-200 dark:border-slate-800 border-l-2 border-l-red-600 bg-red-50 dark:bg-red-950/30 p-4 text-xs font-medium text-red-800 dark:text-red-300"
+      >
         {{ error }}
       </div>
 
       <template v-else-if="data">
         <!-- Cabeçalho do Modelo -->
-        <section class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
+        <section class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1.5 shadow-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
             <span
               :class="[
-                'rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase',
+                'rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider',
                 brandBadgeClasses(data.model.brand.code),
               ]"
             >
               {{ data.model.brand.code }}
             </span>
-            <span class="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            <span class="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300">
               Unidade {{ unitCode }}
             </span>
           </div>
-          <h2 class="text-lg font-extrabold text-slate-900 dark:text-white">
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
             {{ data.model.shortName }}
           </h2>
           <p class="text-xs text-slate-500 dark:text-slate-400">
@@ -121,21 +124,21 @@ onUnmounted(() => {
 
         <!-- Filtro por Combinação / SKU -->
         <section v-if="data.availableCombinations.length > 0" class="space-y-2">
-          <div class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Filtrar por SKU / Combinação
           </div>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-wrap gap-1.5">
             <button
               type="button"
               @click="selectedSku = ''"
               :class="[
-                'rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors',
+                'h-8 rounded-md px-3 text-xs font-semibold transition-colors duration-150',
                 selectedSku === ''
-                  ? 'bg-sky-600 text-white'
-                  : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300',
+                  ? 'bg-blue-700 text-white'
+                  : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800',
               ]"
             >
-              Todas ({{ data.availableCombinations.length }})
+              Todas (<span class="font-mono tabular-nums">{{ data.availableCombinations.length }}</span>)
             </button>
 
             <button
@@ -144,14 +147,13 @@ onUnmounted(() => {
               type="button"
               @click="selectedSku = comb.skuCode"
               :class="[
-                'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors',
+                'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs transition-colors duration-150',
                 selectedSku === comb.skuCode
-                  ? 'bg-sky-600 text-white font-semibold'
-                  : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300',
+                  ? 'bg-blue-700 text-white font-semibold'
+                  : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800',
               ]"
             >
-              <Tag class="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span class="font-mono">{{ comb.skuCode }}</span>
+              <span class="font-mono tabular-nums font-semibold">{{ comb.skuCode }}</span>
               <span v-if="comb.combination" class="opacity-80">• {{ comb.combination }}</span>
             </button>
           </div>
@@ -166,7 +168,7 @@ onUnmounted(() => {
 
           <div
             v-if="data.items.length === 0"
-            class="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400"
+            class="rounded-lg border border-dashed border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-8 text-center text-xs text-slate-500 dark:text-slate-400"
           >
             Nenhum comunicado ativo para este modelo/combinação na unidade {{ unitCode }}.
           </div>

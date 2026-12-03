@@ -7,7 +7,6 @@ import {
   fetchAdminModels,
   updateAdminSku,
 } from '@/api/http';
-import AdminNavBar from '@/components/AdminNavBar.vue';
 import { brandBadgeClasses } from '@/composables/useFormatters';
 import { useCommunicationsStore } from '@/stores/communications.store';
 import type { AdminModelItemDto } from '@/types/sic';
@@ -155,16 +154,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col">
-    <AdminNavBar />
-
-    <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-6">
+  <div class="w-full">
+    <main class="mx-auto w-full max-w-7xl space-y-5">
       <div class="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 class="text-xl font-extrabold text-slate-900 dark:text-white">
+          <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Gerador de Placas QR Code (54×86mm • A4)
           </h1>
-          <p class="text-xs text-slate-500 dark:text-slate-400">
+          <p class="text-sm text-slate-500 dark:text-slate-400">
             Selecione os modelos do catálogo ERP para gerar placas Pé-Confirmado prontas para impressão.
           </p>
         </div>
@@ -173,29 +170,29 @@ onUnmounted(() => {
           type="button"
           :disabled="selectedModels.length === 0"
           @click="handlePrint"
-          class="inline-flex items-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+          class="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1e40af] hover:bg-[#1e3a8a] disabled:opacity-40 px-4 text-xs sm:text-sm font-semibold text-white shadow-sm transition-all duration-150"
         >
           <Printer class="h-4 w-4" aria-hidden="true" />
-          Imprimir {{ selectedModels.length }} Placa(s)
+          Imprimir <span class="font-mono tabular-nums">{{ selectedModels.length }}</span> Placa(s)
         </button>
       </div>
 
       <!-- Filtros -->
-      <section class="no-print flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
+      <section class="no-print flex flex-wrap lg:flex-nowrap items-center gap-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-sm">
         <div class="relative flex-1 min-w-[220px]">
-          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             v-model="searchInput"
             type="search"
             @keydown.enter="committedSearch = searchInput.trim(); loadModels()"
             placeholder="Buscar modelo, descrição ERP ou SKU..."
-            class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-xs"
+            class="h-10 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
           />
         </div>
 
         <select
           v-model="unitCode"
-          class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-bold"
+          class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
         >
           <option v-for="u in commStore.units" :key="u.code" :value="u.code">
             Unidade {{ u.code }}
@@ -204,7 +201,7 @@ onUnmounted(() => {
 
         <select
           v-model="brandFilter"
-          class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-bold"
+          class="h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20 transition-all"
         >
           <option value="MASTER">Todas Marcas</option>
           <option v-for="b in commStore.brands" :key="b.code" :value="b.code">
@@ -213,13 +210,16 @@ onUnmounted(() => {
         </select>
       </section>
 
-      <div v-if="error" class="no-print rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+      <div
+        v-if="error"
+        class="no-print rounded-xl border border-red-200/80 dark:border-red-900/60 border-l-4 border-l-red-600 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300 shadow-sm"
+      >
         {{ error }}
       </div>
 
       <!-- Pré-visualização de Impressão A4 (54x86mm) -->
       <section v-if="selectedModels.length > 0" class="space-y-3">
-        <h2 class="no-print text-xs font-bold uppercase tracking-wider text-slate-500">
+        <h2 class="no-print text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Pré-visualização das Placas (54×86mm)
         </h2>
 
@@ -227,7 +227,7 @@ onUnmounted(() => {
           <div
             v-for="model in selectedModels"
             :key="`plate-${model.id}`"
-            class="print-plate rounded-xl border border-slate-300 bg-white text-slate-900 p-3 flex flex-col items-center justify-between text-center shadow-sm"
+            class="print-plate rounded-md border border-slate-300 bg-white text-slate-900 p-3 flex flex-col items-center justify-between text-center shadow-xs"
             style="width: 54mm; height: 86mm;"
           >
             <div class="w-full space-y-1">
@@ -248,7 +248,7 @@ onUnmounted(() => {
             />
 
             <div class="w-full border-t border-slate-200 pt-1.5 space-y-0.5">
-              <div class="text-[9px] font-bold uppercase text-sky-700">
+              <div class="text-[9px] font-bold uppercase text-blue-800">
                 S.I.C. • Pé-Confirmado
               </div>
               <div class="text-[8px] font-mono text-slate-500 truncate">
@@ -261,8 +261,8 @@ onUnmounted(() => {
 
       <!-- Lista de Modelos -->
       <section class="no-print space-y-3">
-        <div v-if="loading" class="flex items-center justify-center py-12 text-slate-500 gap-2 text-sm">
-          <Loader2 class="h-5 w-5 animate-spin" />
+        <div v-if="loading" class="flex items-center justify-center py-12 text-slate-500 gap-2 text-xs">
+          <Loader2 class="h-4 w-4 animate-spin" />
           Carregando catálogo...
         </div>
 
@@ -271,17 +271,17 @@ onUnmounted(() => {
             v-for="model in models"
             :key="model.id"
             :class="[
-              'rounded-2xl border p-4 space-y-3 transition-colors',
+              'rounded-2xl border p-5 shadow-sm space-y-3.5 transition-all duration-150',
               selectedIds.has(model.id)
-                ? 'border-sky-500 bg-sky-500/5'
-                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900',
+                ? 'border-[#4d46e0] bg-indigo-50/30 dark:border-indigo-500 dark:bg-indigo-950/20'
+                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700',
             ]"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <span
                   :class="[
-                    'inline-block rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase mb-1',
+                    'inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider mb-1.5',
                     brandBadgeClasses(model.brand.code),
                   ]"
                 >
@@ -299,10 +299,10 @@ onUnmounted(() => {
                 type="button"
                 @click="toggleModelSelection(model)"
                 :class="[
-                  'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shrink-0',
+                  'inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold shrink-0 transition-all duration-150',
                   selectedIds.has(model.id)
-                    ? 'bg-sky-600 text-white'
-                    : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800',
+                    ? 'bg-[#1e40af] text-white shadow-sm'
+                    : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800',
                 ]"
               >
                 <QrCode class="h-3.5 w-3.5" />
@@ -311,14 +311,14 @@ onUnmounted(() => {
             </div>
 
             <!-- SKUs do Modelo -->
-            <div class="space-y-1.5 border-t border-slate-200 dark:border-slate-800 pt-2.5">
+            <div class="space-y-1.5 border-t border-slate-200/80 dark:border-slate-800 pt-3">
               <div
                 v-for="sku in model.skus"
                 :key="sku.id"
                 class="flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div class="flex items-center gap-2">
-                  <span class="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                  <span class="font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200">
                     {{ sku.skuCode }}
                   </span>
                   <span v-if="editingSkuId !== sku.id" class="text-slate-500 dark:text-slate-400">
@@ -326,18 +326,18 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <div v-if="editingSkuId === sku.id" class="flex items-center gap-1">
+                <div v-if="editingSkuId === sku.id" class="flex items-center gap-1.5">
                   <input
                     v-model="editingCombination"
                     type="text"
                     placeholder="Ex: BLACK/WHITE"
-                    class="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1 text-xs"
+                    class="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-xs focus:border-[#4d46e0] focus:outline-none focus:ring-2 focus:ring-[#4d46e0]/20"
                   />
                   <button
                     type="button"
                     :disabled="savingSku"
                     @click="saveSkuCombination(model, sku.id)"
-                    class="rounded-lg bg-emerald-600 p-1 text-white"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#1e40af] hover:bg-[#1e3a8a] text-white transition-all duration-150"
                   >
                     <Check class="h-3.5 w-3.5" />
                   </button>
@@ -347,7 +347,7 @@ onUnmounted(() => {
                   v-else
                   type="button"
                   @click="startEditSku(sku.id, sku.combination)"
-                  class="text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline"
+                  class="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
                 >
                   Editar cor
                 </button>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, ArrowRight } from 'lucide-vue-next';
+import { AlertTriangle } from 'lucide-vue-next';
 import type { CommunicationChangeDto } from '@/types/sic';
 
 defineProps<{
@@ -9,40 +9,43 @@ defineProps<{
 </script>
 
 <template>
-  <div v-if="changes.length === 0" class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-    <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
+  <div
+    v-if="changes.length === 0"
+    class="rounded-xl border border-red-200/80 dark:border-red-900/60 border-l-2 border-l-red-600 dark:border-l-red-500 bg-red-50/70 dark:bg-red-950/30 px-4 py-3 text-xs text-red-800 dark:text-red-300 flex items-center gap-2"
+  >
+    <AlertTriangle class="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
     <span class="font-medium">Sem bloco DE/PARA cadastrado — retenção obrigatória até preenchimento.</span>
   </div>
 
-  <div v-else class="space-y-2.5">
+  <div v-else class="space-y-2">
     <div
       v-for="(change, index) in changes"
       :key="change.id || index"
-      class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/70 p-3"
+      class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
     >
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 px-3 py-1.5">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
           {{ change.processName || `Alteração #${index + 1}` }}
         </span>
         <div v-if="change.targetSkuCodes?.length" class="flex flex-wrap gap-1">
           <span
             v-for="sku in change.targetSkuCodes"
             :key="sku"
-            class="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:text-slate-300"
+            class="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 font-mono tabular-nums text-[10px] font-medium text-slate-700 dark:text-slate-300"
           >
             {{ sku }}
           </span>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-        <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5">
-          <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+      <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+        <div class="border-l-2 border-l-red-600 dark:border-l-red-500 bg-red-50/60 dark:bg-red-950/25 px-3 py-2.5">
+          <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-red-700 dark:text-red-400">
             DE (Anterior)
           </div>
           <p
             :class="[
-              'whitespace-pre-wrap break-words text-rose-950 dark:text-rose-100 leading-snug',
+              'whitespace-pre-wrap break-words text-slate-900 dark:text-slate-100 leading-snug',
               large ? 'text-base font-medium' : 'text-sm',
             ]"
           >
@@ -50,17 +53,13 @@ defineProps<{
           </p>
         </div>
 
-        <div class="flex items-center justify-center py-0.5 md:px-1 text-slate-400 dark:text-slate-500">
-          <ArrowRight class="h-4 w-4 rotate-90 md:rotate-0" aria-hidden="true" />
-        </div>
-
-        <div class="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2.5">
-          <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+        <div class="border-l-2 border-l-emerald-600 dark:border-l-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/25 px-3 py-2.5">
+          <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
             PARA (Novo)
           </div>
           <p
             :class="[
-              'whitespace-pre-wrap break-words text-emerald-950 dark:text-emerald-100 leading-snug font-medium',
+              'whitespace-pre-wrap break-words text-slate-900 dark:text-slate-100 leading-snug font-medium',
               large ? 'text-base font-semibold' : 'text-sm',
             ]"
           >
