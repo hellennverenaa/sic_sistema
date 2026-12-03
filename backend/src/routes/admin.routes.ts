@@ -2,12 +2,19 @@ import { Router } from 'express';
 import {
   handleApproveDispatch,
   handleArchiveDispatch,
+  handleCreateAdminUser,
   handleCreateApprovalRule,
+  handleGetAdminSettings,
   handleListAdminDispatches,
+  handleListAdminHistory,
   handleListAdminModels,
+  handleListAdminUsers,
   handleListApprovalRules,
   handleReplaceCommunicationChanges,
+  handleUpdateAdminUser,
   handleUpdateApprovalRule,
+  handleUpdateBrand,
+  handleUpdateFactoryUnit,
   handleUpdateProductSku,
 } from '../controllers/admin.controller';
 import { UserRole } from '../entities';
@@ -69,4 +76,46 @@ adminRouter.patch(
   '/approval-rules/:id',
   requireRole([UserRole.MASTER, UserRole.ADMIN_BRAND]),
   handleUpdateApprovalRule,
+);
+
+adminRouter.get(
+  '/users',
+  requireRole([UserRole.MASTER]),
+  handleListAdminUsers,
+);
+
+adminRouter.post(
+  '/users',
+  requireRole([UserRole.MASTER]),
+  handleCreateAdminUser,
+);
+
+adminRouter.patch(
+  '/users/:id',
+  requireRole([UserRole.MASTER]),
+  handleUpdateAdminUser,
+);
+
+adminRouter.get(
+  '/settings',
+  requireRole([UserRole.MASTER]),
+  handleGetAdminSettings,
+);
+
+adminRouter.patch(
+  '/units/:id',
+  requireRole([UserRole.MASTER]),
+  handleUpdateFactoryUnit,
+);
+
+adminRouter.patch(
+  '/brands/:id',
+  requireRole([UserRole.MASTER]),
+  handleUpdateBrand,
+);
+
+adminRouter.get(
+  '/history',
+  requireRole([UserRole.MASTER, UserRole.ADMIN_BRAND]),
+  handleListAdminHistory,
 );

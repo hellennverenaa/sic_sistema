@@ -3,6 +3,7 @@ import { AppDataSource } from '../config/data-source';
 import {
   ApprovalRule,
   ApprovalRuleType,
+  AuditAction,
   Brand,
   Communication,
   CommunicationChange,
@@ -11,9 +12,12 @@ import {
   FactoryUnit,
   ProductModel,
   ProductSku,
+  UserAccessScope,
+  UserRole,
 } from '../entities';
 import { AuthenticatedUser } from '../middlewares/auth.middleware';
 import { AppError } from '../middlewares/errorHandler.middleware';
+import { logAudit } from './audit.service';
 import {
   applyCommunicationSearchFilter,
   CommunicationCardDto,
@@ -319,6 +323,16 @@ export async function approveDispatch(
     console.warn('SSE broadcast failed after manual approval:', error);
   }
 
+  void logAudit({
+    action: AuditAction.DISPATCH_APPROVED,
+    entityType: 'CommunicationUnitDispatch',
+    entityId: dispatchId,
+    actorName: user.displayName,
+    actorEmail: user.email,
+    factoryUnitCode: card.unit.code,
+    summary: `Comunicado #${dispatchId} (${card.model?.shortName ?? card.subject}) liberado para ${card.unit.code}`,
+  });
+
   return { dispatch: card };
 }
 
@@ -390,6 +404,15 @@ export async function replaceCommunicationChanges(
       .andWhere('status = :missingStatus', { missingStatus: DispatchStatus.MISSING_DE_PARA })
       .execute();
 
+    void logAudit({
+      action: AuditAction.DE_PARA_UPDATED,
+      entityType: 'Communication',
+      entityId: communicationId,
+      actorName: user.displayName,
+      actorEmail: user.email,
+      summary: `DE/PARA atualizado no comunicado #${communicationId} (${savedChanges.length} ${savedChanges.length === 1 ? 'bloco' : 'blocos'})`,
+    });
+
     return {
       communicationId,
       changes: savedChanges.map((ch) => ({
@@ -416,6 +439,7 @@ export async function archiveDispatch(
   const dispatch = await dispatchRepo
     .createQueryBuilder('d')
     .innerJoinAndSelect('d.communication', 'c')
+    .leftJoinAndSelect('d.factoryUnit', 'u')
     .where('d.id = :dispatchId', { dispatchId })
     .getOne();
 
@@ -427,6 +451,16 @@ export async function archiveDispatch(
 
   dispatch.status = DispatchStatus.ARCHIVED;
   await dispatchRepo.save(dispatch);
+
+  void logAudit({
+    action: AuditAction.DISPATCH_ARCHIVED,
+    entityType: 'CommunicationUnitDispatch',
+    entityId: dispatch.id,
+    actorName: user.displayName,
+    actorEmail: user.email,
+    factoryUnitCode: dispatch.factoryUnit?.code ?? null,
+    summary: `Comunicado #${dispatch.id} (${dispatch.communication.subject}) arquivado`,
+  });
 
   return {
     id: dispatch.id,
@@ -669,10 +703,22 @@ export async function createApprovalRule(
     relations: { factoryUnit: true },
   });
 
+  const unitCode = full?.factoryUnit?.code ?? null;
+
+  void logAudit({
+    action: AuditAction.RULE_CREATED,
+    entityType: 'ApprovalRule',
+    entityId: saved.id,
+    actorName: user.displayName,
+    actorEmail: user.email,
+    factoryUnitCode: unitCode,
+    summary: `Regra ${saved.ruleType} criada para ${saved.approverIdentifier} (${unitCode ?? 'GLOBAL'})`,
+  });
+
   return {
     id: saved.id,
     factoryUnitId: saved.factoryUnitId,
-    unitCode: full?.factoryUnit?.code ?? null,
+    unitCode,
     ruleType: saved.ruleType,
     approverIdentifier: saved.approverIdentifier,
     displayName: saved.displayName,
@@ -733,13 +779,487 @@ export async function updateApprovalRule(
     relations: { factoryUnit: true },
   });
 
+  const unitCode = full?.factoryUnit?.code ?? null;
+  const statusWord =
+    input.active !== undefined ? (saved.active ? 'ativada' : 'desativada') : 'atualizada';
+
+  void logAudit({
+    action: AuditAction.RULE_TOGGLED,
+    entityType: 'ApprovalRule',
+    entityId: saved.id,
+    actorName: user.displayName,
+    actorEmail: user.email,
+    factoryUnitCode: unitCode,
+    summary: `Regra ${saved.approverIdentifier} (${unitCode ?? 'GLOBAL'}) ${statusWord}`,
+  });
+
   return {
     id: saved.id,
     factoryUnitId: saved.factoryUnitId,
-    unitCode: full?.factoryUnit?.code ?? null,
+    unitCode,
     ruleType: saved.ruleType,
     approverIdentifier: saved.approverIdentifier,
     displayName: saved.displayName,
+    active: saved.active,
+  };
+}
+
+
+export interface AdminUsersQuery {
+  search?: string;
+  role?: UserRole;
+  active?: boolean;
+  page: number;
+  limit: number;
+}
+
+export interface AdminUserDto {
+  id: number;
+  authUserId: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  factoryUnitId: number | null;
+  unitCode: string | null;
+  unitName: string | null;
+  brandId: number | null;
+  brandCode: string | null;
+  brandName: string | null;
+  active: boolean;
+}
+
+export interface CreateAdminUserInput {
+  authUserId?: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  factoryUnitId?: number | null;
+  brandId?: number | null;
+  active?: boolean;
+}
+
+export interface UpdateAdminUserInput {
+  email?: string;
+  displayName?: string;
+  role?: UserRole;
+  factoryUnitId?: number | null;
+  brandId?: number | null;
+  active?: boolean;
+}
+
+export interface FactoryUnitAdminDto {
+  id: number;
+  code: string;
+  name: string;
+  active: boolean;
+  enableRequisitions: boolean;
+  aliases: string[];
+}
+
+export interface BrandAdminDto {
+  id: number;
+  code: string;
+  name: string;
+  active: boolean;
+}
+
+export interface AdminSettingsDto {
+  units: FactoryUnitAdminDto[];
+  brands: BrandAdminDto[];
+  approvalRules: ApprovalRuleDto[];
+}
+
+export interface UpdateFactoryUnitInput {
+  name?: string;
+  aliases?: string[];
+  active?: boolean;
+  enableRequisitions?: boolean;
+}
+
+export interface UpdateBrandInput {
+  name?: string;
+  active?: boolean;
+}
+
+function mapAdminUserDto(row: UserAccessScope): AdminUserDto {
+  return {
+    id: row.id,
+    authUserId: row.authUserId,
+    email: row.email,
+    displayName: row.displayName,
+    role: row.role,
+    factoryUnitId: row.factoryUnitId,
+    unitCode: row.factoryUnit?.code ?? null,
+    unitName: row.factoryUnit?.name ?? null,
+    brandId: row.brandId,
+    brandCode: row.brand?.code ?? null,
+    brandName: row.brand?.name ?? null,
+    active: row.active,
+  };
+}
+
+/**
+ * Lists UserAccessScope records with lean projection and pagination.
+ */
+export async function listAdminUsers(
+  query: AdminUsersQuery,
+): Promise<{ items: AdminUserDto[]; pagination: PaginationDto }> {
+  const page = Math.max(1, query.page);
+  const limit = Math.min(100, Math.max(1, query.limit));
+  const offset = (page - 1) * limit;
+
+  const qb = AppDataSource.getRepository(UserAccessScope)
+    .createQueryBuilder('u')
+    .leftJoin('u.factoryUnit', 'fu')
+    .leftJoin('u.brand', 'b')
+    .select([
+      'u.id',
+      'u.authUserId',
+      'u.email',
+      'u.displayName',
+      'u.role',
+      'u.factoryUnitId',
+      'u.brandId',
+      'u.active',
+      'fu.id',
+      'fu.code',
+      'fu.name',
+      'b.id',
+      'b.code',
+      'b.name',
+    ]);
+
+  if (query.role) {
+    qb.andWhere('u.role = :role', { role: query.role });
+  }
+
+  if (query.active !== undefined) {
+    qb.andWhere('u.active = :active', { active: query.active });
+  }
+
+  if (query.search?.trim()) {
+    const pattern = `%${query.search.trim()}%`;
+    qb.andWhere(
+      '(u.displayName ILIKE :pattern OR u.email ILIKE :pattern OR u.authUserId ILIKE :pattern)',
+      { pattern },
+    );
+  }
+
+  qb.orderBy('u.displayName', 'ASC').addOrderBy('u.id', 'ASC').offset(offset).limit(limit);
+
+  const [rows, total] = await Promise.all([qb.getMany(), qb.getCount()]);
+
+  return {
+    items: rows.map(mapAdminUserDto),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+    },
+  };
+}
+
+/**
+ * Creates a new UserAccessScope and logs the action.
+ */
+export async function createAdminUser(
+  actor: AuthenticatedUser,
+  input: CreateAdminUserInput,
+): Promise<AdminUserDto> {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const normalizedAuthId = (input.authUserId?.trim() || normalizedEmail).toLowerCase();
+  const factoryUnitId = input.factoryUnitId ?? null;
+  const brandId = input.brandId ?? null;
+
+  const userRepo = AppDataSource.getRepository(UserAccessScope);
+
+  const [existingAuth, existingEmail, unit, brand] = await Promise.all([
+    userRepo.findOne({ select: ['id'], where: { authUserId: normalizedAuthId } }),
+    userRepo.findOne({ select: ['id'], where: { email: normalizedEmail } }),
+    factoryUnitId !== null
+      ? AppDataSource.getRepository(FactoryUnit).findOne({
+          select: ['id', 'code'],
+          where: { id: factoryUnitId },
+        })
+      : Promise.resolve(null),
+    brandId !== null
+      ? AppDataSource.getRepository(Brand).findOne({
+          select: ['id', 'code'],
+          where: { id: brandId },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (existingAuth || existingEmail) {
+    throw new AppError(409, 'USER_ALREADY_EXISTS', 'User with this email or authUserId already exists');
+  }
+
+  if (factoryUnitId !== null && !unit) {
+    throw new AppError(404, 'UNIT_NOT_FOUND', `Factory unit ${factoryUnitId} not found`);
+  }
+
+  if (brandId !== null && !brand) {
+    throw new AppError(404, 'BRAND_NOT_FOUND', `Brand ${brandId} not found`);
+  }
+
+  const created = userRepo.create({
+    authUserId: normalizedAuthId,
+    email: normalizedEmail,
+    displayName: input.displayName.trim(),
+    role: input.role,
+    factoryUnitId,
+    brandId,
+    active: input.active ?? true,
+  });
+
+  const saved = await userRepo.save(created);
+  const full = await userRepo.findOne({
+    where: { id: saved.id },
+    relations: { factoryUnit: true, brand: true },
+  });
+
+  void logAudit({
+    action: AuditAction.USER_CREATED,
+    entityType: 'UserAccessScope',
+    entityId: saved.id,
+    actorName: actor.displayName,
+    actorEmail: actor.email,
+    factoryUnitCode: unit?.code ?? null,
+    summary: `Usuário ${saved.displayName} (${saved.email}) cadastrado como ${saved.role}`,
+  });
+
+  return mapAdminUserDto(full ?? saved);
+}
+
+/**
+ * Updates a UserAccessScope (role, unit/brand scope, active) with self-lockout protection.
+ */
+export async function updateAdminUser(
+  actor: AuthenticatedUser,
+  userId: number,
+  input: UpdateAdminUserInput,
+): Promise<AdminUserDto> {
+  const userRepo = AppDataSource.getRepository(UserAccessScope);
+  const existing = await userRepo.findOne({
+    where: { id: userId },
+    relations: { factoryUnit: true, brand: true },
+  });
+
+  if (!existing) {
+    throw new AppError(404, 'USER_NOT_FOUND', `User ${userId} not found`);
+  }
+
+  if (
+    existing.authUserId === actor.authUserId &&
+    (input.active === false || (input.role !== undefined && input.role !== UserRole.MASTER))
+  ) {
+    throw new AppError(
+      400,
+      'CANNOT_LOCKOUT_SELF',
+      'You cannot deactivate or downgrade your own MASTER account',
+    );
+  }
+
+  if (input.email !== undefined) {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (normalizedEmail !== existing.email) {
+      const dup = await userRepo.findOne({ select: ['id'], where: { email: normalizedEmail } });
+      if (dup && dup.id !== existing.id) {
+        throw new AppError(409, 'USER_ALREADY_EXISTS', 'Another user already uses this email');
+      }
+      existing.email = normalizedEmail;
+    }
+  }
+
+  if (input.displayName !== undefined) {
+    existing.displayName = input.displayName.trim();
+  }
+
+  if (input.role !== undefined) {
+    existing.role = input.role;
+  }
+
+  if (input.factoryUnitId !== undefined) {
+    if (input.factoryUnitId !== null) {
+      const unitExists = await AppDataSource.getRepository(FactoryUnit).findOne({
+        select: ['id'],
+        where: { id: input.factoryUnitId },
+      });
+      if (!unitExists) {
+        throw new AppError(404, 'UNIT_NOT_FOUND', `Factory unit ${input.factoryUnitId} not found`);
+      }
+    }
+    existing.factoryUnitId = input.factoryUnitId;
+  }
+
+  if (input.brandId !== undefined) {
+    if (input.brandId !== null) {
+      const brandExists = await AppDataSource.getRepository(Brand).findOne({
+        select: ['id'],
+        where: { id: input.brandId },
+      });
+      if (!brandExists) {
+        throw new AppError(404, 'BRAND_NOT_FOUND', `Brand ${input.brandId} not found`);
+      }
+    }
+    existing.brandId = input.brandId;
+  }
+
+  if (input.active !== undefined) {
+    existing.active = input.active;
+  }
+
+  const saved = await userRepo.save(existing);
+  const full = await userRepo.findOne({
+    where: { id: saved.id },
+    relations: { factoryUnit: true, brand: true },
+  });
+
+  const dto = mapAdminUserDto(full ?? saved);
+
+  void logAudit({
+    action: AuditAction.USER_UPDATED,
+    entityType: 'UserAccessScope',
+    entityId: saved.id,
+    actorName: actor.displayName,
+    actorEmail: actor.email,
+    factoryUnitCode: dto.unitCode,
+    summary: `Usuário ${dto.displayName} (${dto.role}) atualizado — ${dto.active ? 'Ativo' : 'Inativo'}`,
+  });
+
+  return dto;
+}
+
+/**
+ * Aggregated settings endpoint returning units, brands, and approvalRules in a single request.
+ */
+export async function getAdminSettings(actor: AuthenticatedUser): Promise<AdminSettingsDto> {
+  const [units, brands, approvalRules] = await Promise.all([
+    AppDataSource.getRepository(FactoryUnit).find({
+      select: ['id', 'code', 'name', 'active', 'enableRequisitions', 'aliases'],
+      order: { code: 'ASC' },
+    }),
+    AppDataSource.getRepository(Brand).find({
+      select: ['id', 'code', 'name', 'active'],
+      order: { name: 'ASC' },
+    }),
+    listApprovalRules(actor),
+  ]);
+
+  return {
+    units: units.map((u) => ({
+      id: u.id,
+      code: u.code,
+      name: u.name,
+      active: u.active,
+      enableRequisitions: u.enableRequisitions,
+      aliases: u.aliases ?? [],
+    })),
+    brands: brands.map((b) => ({
+      id: b.id,
+      code: b.code,
+      name: b.name,
+      active: b.active,
+    })),
+    approvalRules,
+  };
+}
+
+/**
+ * Updates FactoryUnit settings (name, aliases, active, enableRequisitions).
+ */
+export async function updateFactoryUnit(
+  actor: AuthenticatedUser,
+  unitId: number,
+  input: UpdateFactoryUnitInput,
+): Promise<FactoryUnitAdminDto> {
+  const repo = AppDataSource.getRepository(FactoryUnit);
+  const unit = await repo.findOne({ where: { id: unitId } });
+
+  if (!unit) {
+    throw new AppError(404, 'UNIT_NOT_FOUND', `Factory unit ${unitId} not found`);
+  }
+
+  if (input.name !== undefined) {
+    unit.name = input.name.trim();
+  }
+
+  if (input.aliases !== undefined) {
+    const normalized = Array.from(
+      new Set(input.aliases.map((a) => a.trim().toUpperCase()).filter(Boolean)),
+    );
+    unit.aliases = normalized;
+  }
+
+  if (input.active !== undefined) {
+    unit.active = input.active;
+  }
+
+  if (input.enableRequisitions !== undefined) {
+    unit.enableRequisitions = input.enableRequisitions;
+  }
+
+  const saved = await repo.save(unit);
+
+  void logAudit({
+    action: AuditAction.UNIT_UPDATED,
+    entityType: 'FactoryUnit',
+    entityId: saved.id,
+    actorName: actor.displayName,
+    actorEmail: actor.email,
+    factoryUnitCode: saved.code,
+    summary: `Unidade ${saved.code} (${saved.name}) atualizada — ${saved.active ? 'Ativa' : 'Inativa'}`,
+  });
+
+  return {
+    id: saved.id,
+    code: saved.code,
+    name: saved.name,
+    active: saved.active,
+    enableRequisitions: saved.enableRequisitions,
+    aliases: saved.aliases ?? [],
+  };
+}
+
+/**
+ * Updates Brand settings (name, active).
+ */
+export async function updateBrand(
+  actor: AuthenticatedUser,
+  brandId: number,
+  input: UpdateBrandInput,
+): Promise<BrandAdminDto> {
+  const repo = AppDataSource.getRepository(Brand);
+  const brand = await repo.findOne({ where: { id: brandId } });
+
+  if (!brand) {
+    throw new AppError(404, 'BRAND_NOT_FOUND', `Brand ${brandId} not found`);
+  }
+
+  if (input.name !== undefined) {
+    brand.name = input.name.trim();
+  }
+
+  if (input.active !== undefined) {
+    brand.active = input.active;
+  }
+
+  const saved = await repo.save(brand);
+
+  void logAudit({
+    action: AuditAction.BRAND_UPDATED,
+    entityType: 'Brand',
+    entityId: saved.id,
+    actorName: actor.displayName,
+    actorEmail: actor.email,
+    summary: `Marca ${saved.code} (${saved.name}) atualizada — ${saved.active ? 'Ativa' : 'Inativa'}`,
+  });
+
+  return {
+    id: saved.id,
+    code: saved.code,
+    name: saved.name,
     active: saved.active,
   };
 }

@@ -1,17 +1,24 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import { ApprovalRuleType, DispatchStatus } from '../entities';
+import { ApprovalRuleType, DispatchStatus, UserRole } from '../entities';
 import {
   approveDispatch,
   archiveDispatch,
+  createAdminUser,
   createApprovalRule,
+  getAdminSettings,
   listAdminDispatches,
   listAdminModels,
+  listAdminUsers,
   listApprovalRules,
   replaceCommunicationChanges,
+  updateAdminUser,
   updateApprovalRule,
+  updateBrand,
+  updateFactoryUnit,
   updateProductSku,
 } from '../services/admin.service';
+import { listAuditHistory } from '../services/audit.service';
 
 function getRouteParam(req: Request, key: string): string {
   const raw = req.params[key];
@@ -101,6 +108,70 @@ const updateApprovalRuleBodySchema = z
     approverIdentifier: z.string().trim().min(1).max(150).optional(),
     displayName: z.string().trim().max(150).nullable().optional(),
     active: z.boolean().optional(),
+  })
+  .strict();
+
+export const adminUsersQuerySchema = z
+  .object({
+    search: z.string().trim().max(150).optional(),
+    role: z.nativeEnum(UserRole).optional(),
+    active: z
+      .enum(['true', 'false', '1', '0'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true' || v === '1')),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(10),
+  })
+  .strict();
+
+export const createAdminUserBodySchema = z
+  .object({
+    authUserId: z.string().trim().min(1).max(120).optional(),
+    email: z.string().trim().email().max(255),
+    displayName: z.string().trim().min(2).max(150),
+    role: z.nativeEnum(UserRole),
+    factoryUnitId: z.number().int().positive().nullable().optional(),
+    brandId: z.number().int().positive().nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+
+export const updateAdminUserBodySchema = z
+  .object({
+    email: z.string().trim().email().max(255).optional(),
+    displayName: z.string().trim().min(2).max(150).optional(),
+    role: z.nativeEnum(UserRole).optional(),
+    factoryUnitId: z.number().int().positive().nullable().optional(),
+    brandId: z.number().int().positive().nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+
+export const updateFactoryUnitBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    aliases: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+    active: z.boolean().optional(),
+    enableRequisitions: z.boolean().optional(),
+  })
+  .strict();
+
+export const updateBrandBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+
+export const adminHistoryQuerySchema = z
+  .object({
+    action: z.string().trim().min(1).max(60).optional(),
+    unitCode: z.string().trim().min(1).max(20).optional(),
+    search: z.string().trim().max(150).optional(),
+    startDate: z.string().datetime({ offset: true }).optional().or(z.string().date().optional()),
+    endDate: z.string().datetime({ offset: true }).optional().or(z.string().date().optional()),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(15),
   })
   .strict();
 
@@ -233,6 +304,107 @@ export async function handleUpdateApprovalRule(
     const body = updateApprovalRuleBodySchema.parse(req.body);
     const updated = await updateApprovalRule(req.user!, ruleId, body);
     res.status(200).json(updated);
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function handleListAdminUsers(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const query = adminUsersQuerySchema.parse(req.query);
+    const result = await listAdminUsers(query);
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleCreateAdminUser(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const body = createAdminUserBodySchema.parse(req.body);
+    const created = await createAdminUser(req.user!, body);
+    res.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleUpdateAdminUser(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = positiveIntParamSchema.parse(getRouteParam(req, 'id'));
+    const body = updateAdminUserBodySchema.parse(req.body);
+    const updated = await updateAdminUser(req.user!, userId, body);
+    res.status(200).json(updated);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleGetAdminSettings(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const settings = await getAdminSettings(req.user!);
+    res.status(200).json(settings);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleUpdateFactoryUnit(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const unitId = positiveIntParamSchema.parse(getRouteParam(req, 'id'));
+    const body = updateFactoryUnitBodySchema.parse(req.body);
+    const updated = await updateFactoryUnit(req.user!, unitId, body);
+    res.status(200).json(updated);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleUpdateBrand(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const brandId = positiveIntParamSchema.parse(getRouteParam(req, 'id'));
+    const body = updateBrandBodySchema.parse(req.body);
+    const updated = await updateBrand(req.user!, brandId, body);
+    res.status(200).json(updated);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleListAdminHistory(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const query = adminHistoryQuerySchema.parse(req.query);
+    const result = await listAuditHistory(req.user!, query);
+    res.status(200).json(result);
   } catch (error) {
     next(error);
   }

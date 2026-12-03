@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
+import { AuditAction } from '../entities';
 import { AppError } from '../middlewares/errorHandler.middleware';
+import { logAudit } from '../services/audit.service';
 import {
   confirmTvAlert,
   getPublicCommunicationDetail,
@@ -166,6 +168,15 @@ export async function handlePostTvConfirm(
   try {
     const payload = tvConfirmBodySchema.parse(req.body);
     const confirmation = await confirmTvAlert(payload);
+    void logAudit({
+      action: AuditAction.TV_CONFIRMED,
+      entityType: 'TvConfirmation',
+      entityId: confirmation.id,
+      actorName: confirmation.confirmedByUser || confirmation.tvIdentifier,
+      actorEmail: null,
+      factoryUnitCode: confirmation.unitCode,
+      summary: `Alerta TV ${confirmation.tvIdentifier} confirmado para comunicado #${confirmation.dispatchId} (${confirmation.unitCode})`,
+    });
     res.status(201).json(confirmation);
   } catch (error) {
     next(error);
