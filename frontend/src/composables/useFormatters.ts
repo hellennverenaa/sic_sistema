@@ -1,4 +1,4 @@
-import { DispatchStatus } from '@/types/sic';
+import { ApprovalRuleType, AuditAction, DispatchStatus, UserRole } from '@/types/sic';
 
 const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -43,19 +43,8 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function brandBadgeClasses(brandCode: string | null | undefined): string {
-  switch ((brandCode ?? '').toUpperCase()) {
-    case 'NIKE':
-      return 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30';
-    case 'FILA':
-      return 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30';
-    case 'OSKLEN':
-      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
-    case 'UMBRO':
-      return 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30';
-    default:
-      return 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
-  }
+export function brandBadgeClasses(_brandCode: string | null | undefined): string {
+  return 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
 }
 
 export function dispatchStatusLabel(status: DispatchStatus): string {
@@ -78,16 +67,123 @@ export function dispatchStatusLabel(status: DispatchStatus): string {
 export function dispatchStatusClasses(status: DispatchStatus): string {
   switch (status) {
     case DispatchStatus.ACTIVE:
-      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/70';
     case DispatchStatus.PENDING_PCP:
-      return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/70';
     case DispatchStatus.NEEDS_REVIEW:
-      return 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30';
+      return 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/70';
     case DispatchStatus.MISSING_DE_PARA:
-      return 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30';
+      return 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/70';
     case DispatchStatus.ARCHIVED:
-      return 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30';
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/80 dark:text-slate-400 dark:border-slate-700';
     default:
-      return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700';
+  }
+}
+
+export function approvalRuleTypeLabel(type: ApprovalRuleType): string {
+  switch (type) {
+    case ApprovalRuleType.PCP_LOCAL:
+      return 'PCP Local';
+    case ApprovalRuleType.PCP_CORPORATE:
+      return 'PCP Corporativo';
+    case ApprovalRuleType.VIA_VERDE:
+      return 'Via Verde';
+    default:
+      return type;
+  }
+}
+
+export function approvalRuleTypeClasses(type: ApprovalRuleType): string {
+  switch (type) {
+    case ApprovalRuleType.PCP_LOCAL:
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/70';
+    case ApprovalRuleType.PCP_CORPORATE:
+      return 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70';
+    case ApprovalRuleType.VIA_VERDE:
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+  }
+}
+
+export function userRoleLabel(role: UserRole): string {
+  switch (role) {
+    case UserRole.MASTER:
+      return 'Master';
+    case UserRole.ADMIN_BRAND:
+      return 'Admin Marca';
+    case UserRole.PCP:
+      return 'PCP';
+    case UserRole.VIEWER:
+      return 'Visualizador';
+    default:
+      return role;
+  }
+}
+
+export function userRoleClasses(role: UserRole): string {
+  switch (role) {
+    case UserRole.MASTER:
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/70';
+    case UserRole.ADMIN_BRAND:
+      return 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70';
+    case UserRole.PCP:
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70';
+    case UserRole.VIEWER:
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+    default:
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+  }
+}
+
+export function auditActionLabel(action: string): string {
+  switch (action) {
+    case AuditAction.DISPATCH_APPROVED:
+      return 'Comunicado Liberado';
+    case AuditAction.DE_PARA_UPDATED:
+      return 'DE/PARA Editado';
+    case AuditAction.DISPATCH_ARCHIVED:
+      return 'Comunicado Arquivado';
+    case AuditAction.TV_CONFIRMED:
+      return 'Alerta TV Confirmado';
+    case AuditAction.RULE_CREATED:
+      return 'Regra PCP Criada';
+    case AuditAction.RULE_TOGGLED:
+      return 'Regra PCP Alterada';
+    case AuditAction.USER_CREATED:
+      return 'Usuário Criado';
+    case AuditAction.USER_UPDATED:
+      return 'Usuário Atualizado';
+    case AuditAction.UNIT_UPDATED:
+      return 'Unidade Atualizada';
+    case AuditAction.BRAND_UPDATED:
+      return 'Marca Atualizada';
+    case AuditAction.CATALOG_IMPORTED:
+      return 'Catálogo Importado';
+    default:
+      return action;
+  }
+}
+
+export function auditActionClasses(action: string): string {
+  switch (action) {
+    case AuditAction.DISPATCH_APPROVED:
+    case AuditAction.TV_CONFIRMED:
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/70';
+    case AuditAction.DE_PARA_UPDATED:
+    case AuditAction.CATALOG_IMPORTED:
+      return 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/70';
+    case AuditAction.DISPATCH_ARCHIVED:
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/70';
+    case AuditAction.RULE_CREATED:
+    case AuditAction.RULE_TOGGLED:
+    case AuditAction.USER_CREATED:
+    case AuditAction.USER_UPDATED:
+    case AuditAction.UNIT_UPDATED:
+    case AuditAction.BRAND_UPDATED:
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/70';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
   }
 }

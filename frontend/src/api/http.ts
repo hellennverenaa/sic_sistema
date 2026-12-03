@@ -1,20 +1,27 @@
 import type {
   AdminDispatchesResponseDto,
+  AdminHistoryResponseDto,
   AdminModelItemDto,
+  AdminSettingsDto,
+  AdminUserDto,
+  AdminUsersResponseDto,
   ApprovalRuleDto,
   ApprovalRuleType,
   AuthenticatedUser,
+  BrandSummary,
   ChangeBlockInput,
   CommunicationCardDto,
   CommunicationChangeDto,
   CommunicationDetailDto,
   DispatchStatus,
   ErpImportSummaryDto,
+  FactoryUnitAdminDto,
   PaginationDto,
   PublicCommunicationsResponseDto,
   PublicMetadataDto,
   PublicQrResponseDto,
   TvConfirmationDto,
+  UserRole,
 } from '@/types/sic';
 
 const TOKEN_STORAGE_KEY = 'sic-auth-token';
@@ -347,4 +354,113 @@ export function importCatalogXlsx(file: File, idempotencyKey: string): Promise<E
     body: formData,
     idempotencyKey,
   });
+}
+
+export function fetchAdminUsers(
+  params: { search?: string; role?: UserRole; active?: boolean; page?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<AdminUsersResponseDto> {
+  const qs = buildQuery({
+    search: params.search,
+    role: params.role,
+    active: params.active !== undefined ? String(params.active) : undefined,
+    page: params.page ?? 1,
+    limit: params.limit ?? 10,
+  });
+  return apiFetch<AdminUsersResponseDto>(`/api/admin/users${qs}`, { signal });
+}
+
+export function createAdminUser(
+  payload: {
+    authUserId?: string;
+    email: string;
+    displayName: string;
+    role: UserRole;
+    factoryUnitId?: number | null;
+    brandId?: number | null;
+    active?: boolean;
+  },
+  idempotencyKey: string,
+): Promise<AdminUserDto> {
+  return apiFetch<AdminUserDto>('/api/admin/users', {
+    method: 'POST',
+    body: payload,
+    idempotencyKey,
+  });
+}
+
+export function updateAdminUser(
+  userId: number,
+  payload: {
+    email?: string;
+    displayName?: string;
+    role?: UserRole;
+    factoryUnitId?: number | null;
+    brandId?: number | null;
+    active?: boolean;
+  },
+  idempotencyKey: string,
+): Promise<AdminUserDto> {
+  return apiFetch<AdminUserDto>(`/api/admin/users/${userId}`, {
+    method: 'PATCH',
+    body: payload,
+    idempotencyKey,
+  });
+}
+
+export function fetchAdminSettings(signal?: AbortSignal): Promise<AdminSettingsDto> {
+  return apiFetch<AdminSettingsDto>('/api/admin/settings', { signal });
+}
+
+export function updateAdminUnit(
+  unitId: number,
+  payload: {
+    name?: string;
+    aliases?: string[];
+    active?: boolean;
+    enableRequisitions?: boolean;
+  },
+  idempotencyKey: string,
+): Promise<FactoryUnitAdminDto> {
+  return apiFetch<FactoryUnitAdminDto>(`/api/admin/units/${unitId}`, {
+    method: 'PATCH',
+    body: payload,
+    idempotencyKey,
+  });
+}
+
+export function updateAdminBrand(
+  brandId: number,
+  payload: { name?: string; active?: boolean },
+  idempotencyKey: string,
+): Promise<BrandSummary> {
+  return apiFetch<BrandSummary>(`/api/admin/brands/${brandId}`, {
+    method: 'PATCH',
+    body: payload,
+    idempotencyKey,
+  });
+}
+
+export function fetchAdminHistory(
+  params: {
+    action?: string;
+    unitCode?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<AdminHistoryResponseDto> {
+  const qs = buildQuery({
+    action: params.action,
+    unitCode: params.unitCode,
+    search: params.search,
+    startDate: params.startDate,
+    endDate: params.endDate,
+    page: params.page ?? 1,
+    limit: params.limit ?? 15,
+  });
+  return apiFetch<AdminHistoryResponseDto>(`/api/admin/history${qs}`, { signal });
 }

@@ -227,3 +227,70 @@ export interface ErpImportSummaryDto {
   modelsUpserted: number;
   skusUpserted: number;
 }
+
+
+export enum AuditAction {
+  DISPATCH_APPROVED = 'DISPATCH_APPROVED',
+  DE_PARA_UPDATED = 'DE_PARA_UPDATED',
+  DISPATCH_ARCHIVED = 'DISPATCH_ARCHIVED',
+  TV_CONFIRMED = 'TV_CONFIRMED',
+  RULE_CREATED = 'RULE_CREATED',
+  RULE_TOGGLED = 'RULE_TOGGLED',
+  USER_CREATED = 'USER_CREATED',
+  USER_UPDATED = 'USER_UPDATED',
+  UNIT_UPDATED = 'UNIT_UPDATED',
+  BRAND_UPDATED = 'BRAND_UPDATED',
+  CATALOG_IMPORTED = 'CATALOG_IMPORTED',
+}
+
+export interface FactoryUnitAdminDto {
+  id: number;
+  code: string;
+  name: string;
+  active: boolean;
+  enableRequisitions: boolean;
+  aliases: string[];
+}
+
+export interface AdminSettingsDto {
+  units: FactoryUnitAdminDto[];
+  brands: BrandSummary[];
+  approvalRules: ApprovalRuleDto[];
+}
+
+export interface AdminUserDto {
+  id: number;
+  authUserId: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  factoryUnitId: number | null;
+  unitCode: string | null;
+  unitName: string | null;
+  brandId: number | null;
+  brandCode: string | null;
+  brandName: string | null;
+  active: boolean;
+}
+
+export interface AdminUsersResponseDto {
+  items: AdminUserDto[];
+  pagination: PaginationDto;
+}
+
+export interface AuditLogItemDto {
+  id: number;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  actorName: string;
+  actorEmail: string | null;
+  factoryUnitCode: string | null;
+  summary: string;
+  createdAt: string;
+}
+
+export interface AdminHistoryResponseDto {
+  items: AuditLogItemDto[];
+  pagination: PaginationDto;
+}

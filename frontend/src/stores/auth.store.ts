@@ -27,6 +27,8 @@ export const useAuthStore = defineStore('auth', () => {
     return [UserRole.MASTER, UserRole.ADMIN_BRAND].includes(user.value.role);
   });
 
+  const isMaster = computed(() => user.value?.role === UserRole.MASTER);
+
   async function checkSession(force = false): Promise<boolean> {
     if (initialized.value && !force && user.value) {
       return true;
@@ -76,6 +78,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     canApprovePcp,
     canManageCatalog,
+    isMaster,
     checkSession,
     loginWithToken,
     logout,

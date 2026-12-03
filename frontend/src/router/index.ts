@@ -34,34 +34,71 @@ const router = createRouter({
       meta: { title: 'Entrar • S.I.C.' },
     },
     {
-      path: '/hub/gestao',
-      name: 'management-hub',
-      component: () => import('@/views/ManagementHubView.vue'),
-      meta: {
-        title: 'Hub de Gestão • S.I.C.',
-        requiresAuth: true,
-        roles: [UserRole.MASTER, UserRole.ADMIN_BRAND, UserRole.PCP],
-      },
-    },
-    {
-      path: '/gerador',
-      name: 'qr-generator',
-      component: () => import('@/views/GeneratorView.vue'),
-      meta: {
-        title: 'Gerador de Placas QR • S.I.C.',
-        requiresAuth: true,
-        roles: [UserRole.MASTER, UserRole.ADMIN_BRAND],
-      },
-    },
-    {
-      path: '/admin/catalogo',
-      name: 'catalog-admin',
-      component: () => import('@/views/CatalogAdminView.vue'),
-      meta: {
-        title: 'Catálogo ERP • S.I.C.',
-        requiresAuth: true,
-        roles: [UserRole.MASTER, UserRole.ADMIN_BRAND],
-      },
+      path: '',
+      component: () => import('@/layouts/AdminLayout.vue'),
+      meta: { requiresAuth: true },
+      children: [
+        {
+          path: '/hub/gestao',
+          name: 'management-hub',
+          component: () => import('@/views/ManagementHubView.vue'),
+          meta: {
+            title: 'Hub de Gestão • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER, UserRole.ADMIN_BRAND, UserRole.PCP],
+          },
+        },
+        {
+          path: '/gerador',
+          name: 'qr-generator',
+          component: () => import('@/views/GeneratorView.vue'),
+          meta: {
+            title: 'Gerador de Placas QR • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER, UserRole.ADMIN_BRAND],
+          },
+        },
+        {
+          path: '/admin/catalogo',
+          name: 'catalog-admin',
+          component: () => import('@/views/CatalogAdminView.vue'),
+          meta: {
+            title: 'Catálogo ERP • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER, UserRole.ADMIN_BRAND],
+          },
+        },
+        {
+          path: '/admin/usuarios',
+          name: 'users-admin',
+          component: () => import('@/views/UsersAdminView.vue'),
+          meta: {
+            title: 'Usuários e Acessos • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER],
+          },
+        },
+        {
+          path: '/admin/historico',
+          name: 'history-admin',
+          component: () => import('@/views/HistoryAdminView.vue'),
+          meta: {
+            title: 'Histórico de Auditoria • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER, UserRole.ADMIN_BRAND],
+          },
+        },
+        {
+          path: '/admin/configuracoes',
+          name: 'settings-admin',
+          component: () => import('@/views/SettingsAdminView.vue'),
+          meta: {
+            title: 'Configurações • S.I.C.',
+            requiresAuth: true,
+            roles: [UserRole.MASTER],
+          },
+        },
+      ],
     },
     {
       path: '/:pathMatch(.*)*',
