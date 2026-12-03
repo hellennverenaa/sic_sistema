@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { env } from './env';
 import {
   ApprovalRule,
+  AuditLog,
   Brand,
   Communication,
   CommunicationAttachment,
@@ -28,6 +29,7 @@ export const AppDataSource = new DataSource({
     UserAccessScope,
     Brand,
     ApprovalRule,
+    AuditLog,
     ProductModel,
     ProductSku,
     Communication,

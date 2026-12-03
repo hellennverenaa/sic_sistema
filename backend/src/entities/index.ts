@@ -1,4 +1,5 @@
 export { ApprovalRule, ApprovalRuleType } from './ApprovalRule';
+export { AuditAction, AuditLog } from './AuditLog';
 export { Brand } from './Brand';
 export { CombinationScope, Communication } from './Communication';
 export { CommunicationAttachment } from './CommunicationAttachment';
