@@ -10,3 +10,5 @@ npm-debug.log*
 .agent/
 backend/uploads/*
 !backend/uploads/.gitkeep
+.agents/
+automacao-design-system
